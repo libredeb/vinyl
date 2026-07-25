@@ -9,10 +9,19 @@ namespace Vinyl {
     public class Player : GLib.Object {
         private Gst.Element playbin;
         private bool _is_playing = false;
+        private bool pipeline_ready = false;
         private Gee.ArrayList<Library.Track> playlist;
         private int current_track_index = 0;
 
         public signal void state_changed (bool is_playing);
+
+        private static string path_to_uri (string file_path) {
+            try {
+                return GLib.Filename.to_uri (file_path, null);
+            } catch (GLib.ConvertError e) {
+                return "file://" + file_path;
+            }
+        }
 
         public Player (Gee.ArrayList<Library.Track> playlist, int start_index) {
             this.playlist = playlist;
@@ -21,7 +30,7 @@ namespace Vinyl {
             Vinyl.ensure_gst ();
             playbin = Gst.ElementFactory.make ("playbin", "playbin");
             var track = playlist.get (start_index);
-            playbin.set_property ("uri", "file://" + track.file_path);
+            playbin.set_property ("uri", path_to_uri (track.file_path));
         }
 
         /** Keeps the current item when the library list is refreshed (e.g. moved file, new tracks). */
@@ -37,7 +46,7 @@ namespace Vinyl {
                 for (int i = 0; i < playlist.size; i++) {
                     if (playlist.get (i).db_row_id == old_id) {
                         current_track_index = i;
-                        playbin.set_property ("uri", "file://" + playlist.get (i).file_path);
+                        playbin.set_property ("uri", path_to_uri (playlist.get (i).file_path));
                         return;
                     }
                 }
@@ -45,12 +54,12 @@ namespace Vinyl {
             for (int i = 0; i < playlist.size; i++) {
                 if (playlist.get (i).file_path == old_path) {
                     current_track_index = i;
-                    playbin.set_property ("uri", "file://" + playlist.get (i).file_path);
+                    playbin.set_property ("uri", path_to_uri (playlist.get (i).file_path));
                     return;
                 }
             }
             current_track_index = 0;
-            playbin.set_property ("uri", "file://" + playlist.get (0).file_path);
+            playbin.set_property ("uri", path_to_uri (playlist.get (0).file_path));
         }
 
         public void handle_messages () {
@@ -62,12 +71,23 @@ namespace Vinyl {
                         GLib.Error err;
                         string debug;
                         message.parse_error (out err, out debug);
-                        // Using stderr for errors is fine
                         stderr.printf ("  Error from GStreamer: %s\n", err.message);
                         stderr.printf ("  Debugging info: %s\n", debug);
+                        _is_playing = false;
+                        pipeline_ready = false;
+                        state_changed (false);
                         break;
                     case Gst.MessageType.EOS:
                         play_next ();
+                        break;
+                    case Gst.MessageType.STATE_CHANGED:
+                        if (message.src == playbin) {
+                            Gst.State old_state, new_state, pending;
+                            message.parse_state_changed (out old_state, out new_state, out pending);
+                            if (new_state == Gst.State.PLAYING) {
+                                pipeline_ready = true;
+                            }
+                        }
                         break;
                     default:
                         break;
@@ -86,11 +106,7 @@ namespace Vinyl {
         }
 
         private void play () {
-            var ret = playbin.set_state (Gst.State.PLAYING);
-            if (ret == Gst.StateChangeReturn.ASYNC) {
-                Gst.State current, pending;
-                playbin.get_state (out current, out pending, 100 * Gst.MSECOND); // Shorter timeout
-            }
+            playbin.set_state (Gst.State.PLAYING);
             _is_playing = true;
             state_changed (_is_playing);
         }
@@ -113,7 +129,7 @@ namespace Vinyl {
             bool was_playing = _is_playing;
             stop ();
             var track = playlist.get (index);
-            playbin.set_property ("uri", "file://" + track.file_path);
+            playbin.set_property ("uri", path_to_uri (track.file_path));
             if (was_playing) {
                 play ();
             }
@@ -134,6 +150,7 @@ namespace Vinyl {
         public void stop () {
             if (playbin != null) {
                 playbin.set_state (Gst.State.NULL);
+                pipeline_ready = false;
                 if (_is_playing) {
                     _is_playing = false;
                     state_changed (false);
@@ -143,7 +160,7 @@ namespace Vinyl {
 
         public int64 get_position () {
             int64 pos = 0;
-            if (playbin != null) {
+            if (playbin != null && pipeline_ready) {
                 playbin.query_position (Gst.Format.TIME, out pos);
             }
             return pos;
@@ -151,14 +168,16 @@ namespace Vinyl {
 
         public int64 get_duration () {
             int64 dur = 0;
-            if (playbin != null) {
+            if (playbin != null && pipeline_ready) {
                 playbin.query_duration (Gst.Format.TIME, out dur);
             }
             return dur;
         }
 
         public void seek (int64 position) {
-            playbin.seek_simple (Gst.Format.TIME, Gst.SeekFlags.FLUSH, position);
+            if (playbin != null && pipeline_ready) {
+                playbin.seek_simple (Gst.Format.TIME, Gst.SeekFlags.FLUSH, position);
+            }
         }
 
         public double get_volume () {
