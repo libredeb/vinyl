@@ -377,18 +377,23 @@ namespace Vinyl.Library {
                 Vinyl.ensure_gst ();
                 var discoverer = new Gst.PbUtils.Discoverer ((Gst.ClockTime) (5 * Gst.SECOND));
                 var info = discoverer.discover_uri (GLib.Filename.to_uri (file_path, null));
-                unowned Gst.TagList? tag_list = info.get_tags ();
-                if (tag_list != null) {
-                    var sample = get_cover_sample (tag_list);
-                    if (sample != null) {
-                        var buffer = sample.get_buffer ();
-                        if (buffer != null) {
-                            var pixbuf = get_pixbuf_from_buffer (buffer);
-                            if (pixbuf != null) {
-                                pixbuf.savev (cover_path, "jpeg", new string[]{"quality"}, new string[]{"100"});
-                                if (FileUtils.test (cover_path, FileTest.EXISTS)) {
-                                    return cover_path;
-                                }
+                Gst.Sample? sample = null;
+                var streams = info.get_stream_list ();
+                foreach (var stream in streams) {
+                    unowned Gst.TagList? tag_list = stream.get_tags ();
+                    if (tag_list != null) {
+                        sample = get_cover_sample (tag_list);
+                        if (sample != null) break;
+                    }
+                }
+                if (sample != null) {
+                    var buffer = sample.get_buffer ();
+                    if (buffer != null) {
+                        var pixbuf = get_pixbuf_from_buffer (buffer);
+                        if (pixbuf != null) {
+                            pixbuf.savev (cover_path, "jpeg", new string[]{"quality"}, new string[]{"100"});
+                            if (FileUtils.test (cover_path, FileTest.EXISTS)) {
+                                return cover_path;
                             }
                         }
                     }
