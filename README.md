@@ -20,17 +20,17 @@ We created Vinyl for music lovers who want to truly connect with their music, br
 ## Compilation
 
    1. Install dependencies:
-   * For Ubuntu:
+   * For Debian 12 (Bookworm) / Debian 13 (Trixie) / Ubuntu:
       ```sh
-      sudo apt-get install meson ninja-build valac libvala-*-dev libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libtagc0-dev libsqlite3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gettext python3 python3-wheel python3-setuptools
+      sudo apt-get install meson ninja-build valac libvala-*-dev libgee-0.8-dev libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libtagc0-dev libsqlite3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgdk-pixbuf-2.0-dev gettext python3 python3-wheel python3-setuptools
       ```
-   * For Fedora:
+   * For Fedora 43/44:
       ```sh
-      sudo dnf install meson ninja-build vala libvala-devel sdl2-compat-devel SDL2_image-devel SDL2_ttf-devel taglib-devel sqlite-devel gstreamer1-devel gstreamer1-plugins-base-devel gettext python3 python3-wheel python3-setuptools
+      sudo dnf install meson ninja-build vala libvala-devel libgee-devel sdl2-compat-devel SDL2_image-devel SDL2_ttf-devel taglib-devel sqlite-devel gstreamer1-devel gstreamer1-plugins-base-devel gdk-pixbuf2-devel gettext python3 python3-wheel python3-setuptools
       ```
    * For Arch Linux:
       ```sh
-      sudo pacman -Sy meson ninja vala sdl2 sdl2_image sdl2_ttf taglib sqlite gstreamer gst-plugins-base-libs gettext python python-wheel python-setuptools
+      sudo pacman -Sy meson ninja vala libgee sdl2 sdl2_image sdl2_ttf taglib sqlite gstreamer gst-plugins-base-libs gdk-pixbuf2 gettext python python-wheel python-setuptools
       ```
    2. Clone this repository into your machine
       ```sh

@@ -48,9 +48,9 @@ dependencies = [
     dependency('gstreamer-pbutils-1.0'),
     dependency('gstreamer-tag-1.0'),
     dependency('gdk-pixbuf-2.0'),
-    dependency('sdl2', version: '>=2.26.0'),
-    dependency('SDL2_image', version: '>=2.6.0'),
-    dependency('SDL2_ttf', version: '>=2.20.0'),
+    dependency('sdl2', version: '>=2.0.14'),
+    dependency('SDL2_image', version: '>=2.0.5'),
+    dependency('SDL2_ttf', version: '>=2.0.14'),
     dependency('taglib_c', version: '>=1.11')
 ]
 
