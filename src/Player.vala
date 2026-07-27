@@ -14,13 +14,21 @@ namespace Vinyl {
 
         public signal void state_changed (bool is_playing);
 
+        private static string path_to_uri (string file_path) {
+            try {
+                return GLib.Filename.to_uri (file_path, null);
+            } catch (GLib.ConvertError e) {
+                return "file://" + file_path;
+            }
+        }
+
         public Player (Gee.ArrayList<Library.Track> playlist, int start_index) {
             this.playlist = playlist;
             this.current_track_index = start_index;
 
             playbin = Gst.ElementFactory.make ("playbin", "playbin");
             var track = playlist.get (start_index);
-            playbin.set_property ("uri", "file://" + track.file_path);
+            playbin.set_property ("uri", path_to_uri (track.file_path));
         }
 
         /** Keeps the current item when the library list is refreshed (e.g. moved file, new tracks). */
@@ -36,7 +44,7 @@ namespace Vinyl {
                 for (int i = 0; i < playlist.size; i++) {
                     if (playlist.get (i).db_row_id == old_id) {
                         current_track_index = i;
-                        playbin.set_property ("uri", "file://" + playlist.get (i).file_path);
+                        playbin.set_property ("uri", path_to_uri (playlist.get (i).file_path));
                         return;
                     }
                 }
@@ -44,12 +52,12 @@ namespace Vinyl {
             for (int i = 0; i < playlist.size; i++) {
                 if (playlist.get (i).file_path == old_path) {
                     current_track_index = i;
-                    playbin.set_property ("uri", "file://" + playlist.get (i).file_path);
+                    playbin.set_property ("uri", path_to_uri (playlist.get (i).file_path));
                     return;
                 }
             }
             current_track_index = 0;
-            playbin.set_property ("uri", "file://" + playlist.get (0).file_path);
+            playbin.set_property ("uri", path_to_uri (playlist.get (0).file_path));
         }
 
         public void handle_messages () {
@@ -112,7 +120,7 @@ namespace Vinyl {
             bool was_playing = _is_playing;
             stop ();
             var track = playlist.get (index);
-            playbin.set_property ("uri", "file://" + track.file_path);
+            playbin.set_property ("uri", path_to_uri (track.file_path));
             if (was_playing) {
                 play ();
             }

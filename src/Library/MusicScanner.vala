@@ -348,7 +348,7 @@ namespace Vinyl.Library {
 
             try {
                 var discoverer = new Gst.PbUtils.Discoverer ((Gst.ClockTime) (5 * Gst.SECOND));
-                var info = discoverer.discover_uri ("file://" + file_path);
+                var info = discoverer.discover_uri (GLib.Filename.to_uri (file_path, null));
                 unowned Gst.TagList? tag_list = info.get_tags ();
                 if (tag_list != null) {
                     var sample = get_cover_sample (tag_list);
