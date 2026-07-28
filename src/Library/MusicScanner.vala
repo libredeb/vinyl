@@ -365,6 +365,14 @@ namespace Vinyl.Library {
                 return cover_path;
             }
 
+            if (file_path.has_suffix (".wav")) {
+                string? wav_result = extract_cover_from_wav_id3 (file_path, cover_path);
+                if (wav_result != null) {
+                    return wav_result;
+                }
+                return null;
+            }
+
             try {
                 Vinyl.ensure_gst ();
                 var discoverer = new Gst.PbUtils.Discoverer ((Gst.ClockTime) (5 * Gst.SECOND));
@@ -387,13 +395,6 @@ namespace Vinyl.Library {
                 }
             } catch (Error e) {
                 warning ("GStreamer discoverer failed for '%s': %s", file_path, e.message);
-            }
-
-            if (file_path.has_suffix (".wav")) {
-                string? wav_result = extract_cover_from_wav_id3 (file_path, cover_path);
-                if (wav_result != null) {
-                    return wav_result;
-                }
             }
 
             return null;

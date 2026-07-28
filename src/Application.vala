@@ -841,8 +841,13 @@ namespace Vinyl {
                 if (screen_offset_x <= lib_target) {
                     screen_offset_x = lib_target;
                     current_screen = Vinyl.Utils.Screen.LIBRARY;
-                    is_track_list_focused = false;
-                    library_header_focus = 0;
+                    if (track_list != null && track_list.get_total_items () > 0) {
+                        is_track_list_focused = true;
+                        track_list.focused_index = 0;
+                    } else {
+                        is_track_list_focused = false;
+                        library_header_focus = 0;
+                    }
                 }
             } else if (current_screen == Vinyl.Utils.Screen.TRANSITION_FROM_LIBRARY_TO_LIBRARY_MENU) {
                 screen_offset_x += step;
