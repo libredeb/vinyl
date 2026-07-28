@@ -2680,6 +2680,8 @@ namespace Vinyl {
         private void trigger_sync_library () {
             if (is_syncing || music_scanner == null) return;
             is_syncing = true;
+            if (sync_button != null) sync_button.spinning = true;
+
             new Thread<bool> ("library-sync", () => {
                 // Phase 1: fast scan with TagLib (no GStreamer) → show tracks immediately
                 var updated = music_scanner.sync_library_blocking ();
@@ -2693,19 +2695,22 @@ namespace Vinyl {
                     return false;
                 });
 
-                // Phase 2: extract album art (slow, GStreamer) → refresh UI with covers
-                bool art_updated = music_scanner.extract_missing_album_art ();
-                if (art_updated) {
-                    var final_tracks = library_db.load_tracks_for_ui ();
+                // Phase 2: extract album art incrementally — each cover refreshes
+                // its track widget in-place so covers appear one by one.
+                music_scanner.extract_missing_album_art_incremental ((db_row_id, cover_path) => {
                     Idle.add (() => {
                         if (track_list != null) {
-                            track_list.reload_tracks (renderer, final_tracks);
+                            track_list.update_cover_art (db_row_id, cover_path);
                         }
                         return false;
                     });
-                }
+                });
 
-                is_syncing = false;
+                Idle.add (() => {
+                    is_syncing = false;
+                    if (sync_button != null) sync_button.spinning = false;
+                    return false;
+                });
                 return true;
             });
         }

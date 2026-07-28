@@ -136,6 +136,15 @@ namespace Vinyl.Widgets {
             return null;
         }
 
+        public void update_cover_art (int64 db_row_id, string cover_path) {
+            foreach (var widget in track_widgets) {
+                if (widget.track.db_row_id == db_row_id) {
+                    widget.refresh_cover (cover_path);
+                    break;
+                }
+            }
+        }
+
         public int get_total_items () {
             return track_widgets.size;
         }
