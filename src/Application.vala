@@ -419,13 +419,7 @@ namespace Vinyl {
                                 );
                                 build_now_playing_focusable_widgets ();
                                 current_screen = Vinyl.Utils.Screen.TRANSITION_TO_NOW_PLAYING;
-                                if (player != null) {
-                                    player.stop ();
-                                }
-                                player = new Vinyl.Player (track_list.get_tracks (), track_list.focused_index);
-                                player.state_changed.connect (on_player_state_changed);
-                                player.play_pause ();
-                                now_playing_widget.player_controls.update_volume (player.get_volume ());
+                                start_playback_deferred (track_list.get_tracks (), track_list.focused_index);
                             }
                         }
 
@@ -1737,13 +1731,7 @@ namespace Vinyl {
                                 );
                                 build_now_playing_focusable_widgets ();
                                 current_screen = Vinyl.Utils.Screen.TRANSITION_TO_NOW_PLAYING;
-                                if (player != null) {
-                                    player.stop ();
-                                }
-                                player = new Vinyl.Player (track_list.get_tracks (), track_list.focused_index);
-                                player.state_changed.connect (on_player_state_changed);
-                                player.play_pause ();
-                                now_playing_widget.player_controls.update_volume (player.get_volume ());
+                                start_playback_deferred (track_list.get_tracks (), track_list.focused_index);
                             }
                         } else if (library_header_focus == 1) {
                             trigger_sync_library ();
@@ -2545,6 +2533,28 @@ namespace Vinyl {
             renderer.copy (texture, null, {tx, y, tw, th});
         }
 
+        /**
+         * Defers GStreamer pipeline teardown + creation to the next frame via Idle.add,
+         * so the transition animation starts rendering immediately.
+         */
+        private void start_playback_deferred (
+            Gee.ArrayList<Vinyl.Library.Track> tracks,
+            int start_index
+        ) {
+            Idle.add (() => {
+                if (player != null) {
+                    player.stop ();
+                }
+                player = new Vinyl.Player (tracks, start_index);
+                player.state_changed.connect (on_player_state_changed);
+                player.play_pause ();
+                if (now_playing_widget != null) {
+                    now_playing_widget.player_controls.update_volume (player.get_volume ());
+                }
+                return false;
+            });
+        }
+
         private void on_player_state_changed (bool is_playing) {
             this.is_playing = is_playing;
         }
@@ -2750,13 +2760,7 @@ namespace Vinyl {
             );
             build_now_playing_focusable_widgets ();
             current_screen = Vinyl.Utils.Screen.TRANSITION_TO_NOW_PLAYING;
-            if (player != null) {
-                player.stop ();
-            }
-            player = new Vinyl.Player (search_track_list.get_tracks (), search_track_list.focused_index);
-            player.state_changed.connect (on_player_state_changed);
-            player.play_pause ();
-            now_playing_widget.player_controls.update_volume (player.get_volume ());
+            start_playback_deferred (search_track_list.get_tracks (), search_track_list.focused_index);
         }
 
         private void process_keyboard_key (string key) {
