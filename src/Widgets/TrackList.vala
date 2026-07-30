@@ -13,6 +13,10 @@ namespace Vinyl.Widgets {
         public bool is_focused = false;
         private SDL.Video.Rect rect;
 
+        private int revealed_count = 0;
+        private uint last_reveal_ms = 0;
+        private const uint REVEAL_INTERVAL_MS = 50;
+
         public TrackList (
             SDL.Video.Renderer renderer,
             Gee.ArrayList<Vinyl.Library.Track> tracks,
@@ -21,6 +25,8 @@ namespace Vinyl.Widgets {
             this.rect = { x, y, w, h };
             compute_item_height (tracks.size);
             rebuild_widgets (renderer, tracks);
+            this.revealed_count = 0;
+            this.last_reveal_ms = SDL.Timer.get_ticks ();
         }
 
         private void compute_item_height (int count) {
@@ -48,6 +54,8 @@ namespace Vinyl.Widgets {
             track_widgets.clear ();
             compute_item_height (tracks.size);
             rebuild_widgets (renderer, tracks);
+            this.revealed_count = 0;
+            this.last_reveal_ms = SDL.Timer.get_ticks ();
             focused_index = 0;
             top_index = 0;
             if (track_widgets.size > 0) {
@@ -96,7 +104,8 @@ namespace Vinyl.Widgets {
         }
 
         public void scroll_down () {
-            if (focused_index < track_widgets.size - 1) {
+            int max_index = int.min (track_widgets.size, revealed_count) - 1;
+            if (focused_index < max_index) {
                 focused_index++;
                 if (focused_index >= top_index + visible_items) {
                     top_index = focused_index - visible_items + 1;
@@ -105,7 +114,9 @@ namespace Vinyl.Widgets {
         }
 
         public void render (SDL.Video.Renderer renderer, SDLTTF.Font font, SDLTTF.Font small_font) {
-            for (int i = top_index; i < top_index + visible_items && i < track_widgets.size; i++) {
+            tick_reveal ();
+            int renderable = int.min (revealed_count, track_widgets.size);
+            for (int i = top_index; i < top_index + visible_items && i < renderable; i++) {
                 var widget = track_widgets.get (i);
                 widget.focused = (i == focused_index) && this.is_focused;
                 widget.rect.y = this.rect.y + ((i - top_index) * item_height);
@@ -113,8 +124,19 @@ namespace Vinyl.Widgets {
             }
         }
 
+        private void tick_reveal () {
+            if (revealed_count >= track_widgets.size) return;
+            uint now = SDL.Timer.get_ticks ();
+            while (revealed_count < track_widgets.size &&
+                   now - last_reveal_ms >= REVEAL_INTERVAL_MS) {
+                revealed_count++;
+                last_reveal_ms += REVEAL_INTERVAL_MS;
+            }
+        }
+
         public bool is_clicked (int mouse_x, int mouse_y, out Vinyl.Library.Track track) {
-            for (int i = top_index; i < top_index + visible_items && i < track_widgets.size; i++) {
+            int renderable = int.min (revealed_count, track_widgets.size);
+            for (int i = top_index; i < top_index + visible_items && i < renderable; i++) {
                 var widget = track_widgets.get (i);
                 if (
                     mouse_x >= widget.rect.x && mouse_x <= widget.rect.x + widget.rect.w &&
@@ -130,7 +152,8 @@ namespace Vinyl.Widgets {
         }
 
         public Vinyl.Library.Track? get_focused_track () {
-            if (focused_index >= 0 && focused_index < track_widgets.size) {
+            int renderable = int.min (revealed_count, track_widgets.size);
+            if (focused_index >= 0 && focused_index < renderable) {
                 return track_widgets.get (focused_index).track;
             }
             return null;

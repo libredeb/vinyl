@@ -66,6 +66,7 @@ namespace Vinyl {
         private Vinyl.Player? player = null;
         private uint last_progress_update = 0;
         private bool is_playing = false;
+        private bool is_starting_playback = false;
         private Vinyl.Library.LibraryDatabase? library_db;
         private Vinyl.Library.MusicScanner? music_scanner;
         private bool is_syncing = false;
@@ -407,7 +408,8 @@ namespace Vinyl {
                             current_screen = Vinyl.Utils.Screen.TRANSITION_FROM_LIBRARY_TO_LIBRARY_MENU;
                         }
                         Vinyl.Library.Track? track = null;
-                        if (track_list != null && track_list.is_clicked (mouse_x, mouse_y, out track)) {
+                        if (!is_starting_playback &&
+                            track_list != null && track_list.is_clicked (mouse_x, mouse_y, out track)) {
                             if (track != null) {
                                 stop_radio ();
                                 now_playing_return_to_search = false;
@@ -1718,7 +1720,7 @@ namespace Vinyl {
                         }
                         break;
                     case Vinyl.Utils.InputAction.CONFIRM:
-                        if (is_track_list_focused && track_list != null) {
+                        if (is_track_list_focused && track_list != null && !is_starting_playback) {
                             var track = track_list.get_focused_track ();
                             if (track != null) {
                                 stop_radio ();
@@ -2534,24 +2536,38 @@ namespace Vinyl {
         }
 
         /**
-         * Defers GStreamer pipeline teardown + creation to the next frame via Idle.add,
-         * so the transition animation starts rendering immediately.
+         * Runs GStreamer pipeline teardown + creation in a background thread so the
+         * transition animation keeps rendering at full frame-rate. The new player is
+         * handed back to the main thread via Idle.add once it is ready.
          */
         private void start_playback_deferred (
             Gee.ArrayList<Vinyl.Library.Track> tracks,
             int start_index
         ) {
-            Idle.add (() => {
-                if (player != null) {
-                    player.stop ();
+            if (is_starting_playback) return;
+            is_starting_playback = true;
+
+            var old_player = player;
+            player = null;
+
+            new Thread<bool> ("playback-start", () => {
+                if (old_player != null) {
+                    old_player.stop ();
                 }
-                player = new Vinyl.Player (tracks, start_index);
-                player.state_changed.connect (on_player_state_changed);
-                player.play_pause ();
-                if (now_playing_widget != null) {
-                    now_playing_widget.player_controls.update_volume (player.get_volume ());
-                }
-                return false;
+                var new_player = new Vinyl.Player (tracks, start_index);
+                new_player.play_pause ();
+
+                Idle.add (() => {
+                    player = new_player;
+                    player.state_changed.connect (on_player_state_changed);
+                    is_playing = new_player.is_playing ();
+                    is_starting_playback = false;
+                    if (now_playing_widget != null) {
+                        now_playing_widget.player_controls.update_volume (player.get_volume ());
+                    }
+                    return false;
+                });
+                return true;
             });
         }
 
@@ -2755,6 +2771,7 @@ namespace Vinyl {
         }
 
         private void play_search_result (Vinyl.Library.Track track) {
+            if (is_starting_playback) return;
             stop_radio ();
             now_playing_return_to_search = true;
             now_playing_widget = new Vinyl.Widgets.NowPlaying (
