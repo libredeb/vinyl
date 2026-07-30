@@ -66,6 +66,7 @@ namespace Vinyl {
         private Vinyl.Player? player = null;
         private uint last_progress_update = 0;
         private bool is_playing = false;
+        private bool is_starting_playback = false;
         private Vinyl.Library.LibraryDatabase? library_db;
         private Vinyl.Library.MusicScanner? music_scanner;
         private bool is_syncing = false;
@@ -407,7 +408,8 @@ namespace Vinyl {
                             current_screen = Vinyl.Utils.Screen.TRANSITION_FROM_LIBRARY_TO_LIBRARY_MENU;
                         }
                         Vinyl.Library.Track? track = null;
-                        if (track_list != null && track_list.is_clicked (mouse_x, mouse_y, out track)) {
+                        if (!is_starting_playback &&
+                            track_list != null && track_list.is_clicked (mouse_x, mouse_y, out track)) {
                             if (track != null) {
                                 stop_radio ();
                                 now_playing_return_to_search = false;
@@ -419,13 +421,7 @@ namespace Vinyl {
                                 );
                                 build_now_playing_focusable_widgets ();
                                 current_screen = Vinyl.Utils.Screen.TRANSITION_TO_NOW_PLAYING;
-                                if (player != null) {
-                                    player.stop ();
-                                }
-                                player = new Vinyl.Player (track_list.get_tracks (), track_list.focused_index);
-                                player.state_changed.connect (on_player_state_changed);
-                                player.play_pause ();
-                                now_playing_widget.player_controls.update_volume (player.get_volume ());
+                                start_playback_deferred (track_list.get_tracks (), track_list.focused_index);
                             }
                         }
 
@@ -1724,7 +1720,7 @@ namespace Vinyl {
                         }
                         break;
                     case Vinyl.Utils.InputAction.CONFIRM:
-                        if (is_track_list_focused && track_list != null) {
+                        if (is_track_list_focused && track_list != null && !is_starting_playback) {
                             var track = track_list.get_focused_track ();
                             if (track != null) {
                                 stop_radio ();
@@ -1737,13 +1733,7 @@ namespace Vinyl {
                                 );
                                 build_now_playing_focusable_widgets ();
                                 current_screen = Vinyl.Utils.Screen.TRANSITION_TO_NOW_PLAYING;
-                                if (player != null) {
-                                    player.stop ();
-                                }
-                                player = new Vinyl.Player (track_list.get_tracks (), track_list.focused_index);
-                                player.state_changed.connect (on_player_state_changed);
-                                player.play_pause ();
-                                now_playing_widget.player_controls.update_volume (player.get_volume ());
+                                start_playback_deferred (track_list.get_tracks (), track_list.focused_index);
                             }
                         } else if (library_header_focus == 1) {
                             trigger_sync_library ();
@@ -2545,6 +2535,42 @@ namespace Vinyl {
             renderer.copy (texture, null, {tx, y, tw, th});
         }
 
+        /**
+         * Runs GStreamer pipeline teardown + creation in a background thread so the
+         * transition animation keeps rendering at full frame-rate. The new player is
+         * handed back to the main thread via Idle.add once it is ready.
+         */
+        private void start_playback_deferred (
+            Gee.ArrayList<Vinyl.Library.Track> tracks,
+            int start_index
+        ) {
+            if (is_starting_playback) return;
+            is_starting_playback = true;
+
+            var old_player = player;
+            player = null;
+
+            new Thread<bool> ("playback-start", () => {
+                if (old_player != null) {
+                    old_player.stop ();
+                }
+                var new_player = new Vinyl.Player (tracks, start_index);
+                new_player.play_pause ();
+
+                Idle.add (() => {
+                    player = new_player;
+                    player.state_changed.connect (on_player_state_changed);
+                    is_playing = new_player.is_playing ();
+                    is_starting_playback = false;
+                    if (now_playing_widget != null) {
+                        now_playing_widget.player_controls.update_volume (player.get_volume ());
+                    }
+                    return false;
+                });
+                return true;
+            });
+        }
+
         private void on_player_state_changed (bool is_playing) {
             this.is_playing = is_playing;
         }
@@ -2670,6 +2696,8 @@ namespace Vinyl {
         private void trigger_sync_library () {
             if (is_syncing || music_scanner == null) return;
             is_syncing = true;
+            if (sync_button != null) sync_button.spinning = true;
+
             new Thread<bool> ("library-sync", () => {
                 // Phase 1: fast scan with TagLib (no GStreamer) → show tracks immediately
                 var updated = music_scanner.sync_library_blocking ();
@@ -2683,19 +2711,22 @@ namespace Vinyl {
                     return false;
                 });
 
-                // Phase 2: extract album art (slow, GStreamer) → refresh UI with covers
-                bool art_updated = music_scanner.extract_missing_album_art ();
-                if (art_updated) {
-                    var final_tracks = library_db.load_tracks_for_ui ();
+                // Phase 2: extract album art incrementally — each cover refreshes
+                // its track widget in-place so covers appear one by one.
+                music_scanner.extract_missing_album_art_incremental ((db_row_id, cover_path) => {
                     Idle.add (() => {
                         if (track_list != null) {
-                            track_list.reload_tracks (renderer, final_tracks);
+                            track_list.update_cover_art (db_row_id, cover_path);
                         }
                         return false;
                     });
-                }
+                });
 
-                is_syncing = false;
+                Idle.add (() => {
+                    is_syncing = false;
+                    if (sync_button != null) sync_button.spinning = false;
+                    return false;
+                });
                 return true;
             });
         }
@@ -2740,6 +2771,7 @@ namespace Vinyl {
         }
 
         private void play_search_result (Vinyl.Library.Track track) {
+            if (is_starting_playback) return;
             stop_radio ();
             now_playing_return_to_search = true;
             now_playing_widget = new Vinyl.Widgets.NowPlaying (
@@ -2750,13 +2782,7 @@ namespace Vinyl {
             );
             build_now_playing_focusable_widgets ();
             current_screen = Vinyl.Utils.Screen.TRANSITION_TO_NOW_PLAYING;
-            if (player != null) {
-                player.stop ();
-            }
-            player = new Vinyl.Player (search_track_list.get_tracks (), search_track_list.focused_index);
-            player.state_changed.connect (on_player_state_changed);
-            player.play_pause ();
-            now_playing_widget.player_controls.update_volume (player.get_volume ());
+            start_playback_deferred (search_track_list.get_tracks (), search_track_list.focused_index);
         }
 
         private void process_keyboard_key (string key) {

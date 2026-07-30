@@ -9,6 +9,8 @@ namespace Vinyl.Widgets {
         private static SDL.Video.Texture? shared_bg_press_texture = null;
         private SDL.Video.Texture icon_texture;
         public bool focused = false;
+        public bool spinning = false;
+        private double spin_angle = 0.0;
 
         public ToolbarButton (
             SDL.Video.Renderer renderer,
@@ -69,7 +71,14 @@ namespace Vinyl.Widgets {
                 w = icon_w,
                 h = icon_h
             };
-            renderer.copy (this.icon_texture, null, icon_dest_rect);
+            if (spinning) {
+                spin_angle = (spin_angle + 5.0) % 360.0;
+                renderer.copyex (this.icon_texture, null, icon_dest_rect,
+                    spin_angle, null, SDL.Video.RendererFlip.NONE);
+            } else {
+                if (spin_angle != 0.0) spin_angle = 0.0;
+                renderer.copy (this.icon_texture, null, icon_dest_rect);
+            }
         }
 
         public void set_x (int x) {

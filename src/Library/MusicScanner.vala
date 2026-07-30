@@ -4,6 +4,8 @@
  */
 
 namespace Vinyl.Library {
+    public delegate void CoverArtUpdated (int64 db_row_id, string cover_path);
+
     /** One audio file found on disk (non-symlink). */
     class DiskFileHit : GLib.Object {
         public string path { get; private set; }
@@ -111,6 +113,25 @@ namespace Vinyl.Library {
             }
 
             return any_updated;
+        }
+
+        /**
+         * Like extract_missing_album_art but fires on_updated after each
+         * cover is saved so the caller can push per-track UI refreshes.
+         */
+        public void extract_missing_album_art_incremental (owned CoverArtUpdated on_updated) {
+            var tracks = this.db.load_tracks_for_ui ();
+
+            foreach (var track in tracks) {
+                if (track.album_art_path != null && track.album_art_path.length > 0) {
+                    continue;
+                }
+                string? art_path = save_album_art (track.file_path, track.album, track.artist);
+                if (art_path != null) {
+                    this.db.update_cover_path (track.db_row_id, art_path);
+                    on_updated (track.db_row_id, art_path);
+                }
+            }
         }
 
         private void collect_audio_files_sync (
@@ -377,18 +398,23 @@ namespace Vinyl.Library {
                 Vinyl.ensure_gst ();
                 var discoverer = new Gst.PbUtils.Discoverer ((Gst.ClockTime) (5 * Gst.SECOND));
                 var info = discoverer.discover_uri (GLib.Filename.to_uri (file_path, null));
-                unowned Gst.TagList? tag_list = info.get_tags ();
-                if (tag_list != null) {
-                    var sample = get_cover_sample (tag_list);
-                    if (sample != null) {
-                        var buffer = sample.get_buffer ();
-                        if (buffer != null) {
-                            var pixbuf = get_pixbuf_from_buffer (buffer);
-                            if (pixbuf != null) {
-                                pixbuf.savev (cover_path, "jpeg", new string[]{"quality"}, new string[]{"100"});
-                                if (FileUtils.test (cover_path, FileTest.EXISTS)) {
-                                    return cover_path;
-                                }
+                Gst.Sample? sample = null;
+                var streams = info.get_stream_list ();
+                foreach (var stream in streams) {
+                    unowned Gst.TagList? tag_list = stream.get_tags ();
+                    if (tag_list != null) {
+                        sample = get_cover_sample (tag_list);
+                        if (sample != null) break;
+                    }
+                }
+                if (sample != null) {
+                    var buffer = sample.get_buffer ();
+                    if (buffer != null) {
+                        var pixbuf = get_pixbuf_from_buffer (buffer);
+                        if (pixbuf != null) {
+                            pixbuf.savev (cover_path, "jpeg", new string[]{"quality"}, new string[]{"100"});
+                            if (FileUtils.test (cover_path, FileTest.EXISTS)) {
+                                return cover_path;
                             }
                         }
                     }

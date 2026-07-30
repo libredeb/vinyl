@@ -18,6 +18,12 @@ namespace Vinyl.Widgets {
             this.rect = { x, y, w, h };
         }
 
+        public void refresh_cover (string new_path) {
+            track.album_art_path = new_path;
+            album_art_texture = null;
+            texture_loaded = false;
+        }
+
         private void ensure_textures (SDL.Video.Renderer renderer) {
             if (texture_loaded) return;
             texture_loaded = true;
