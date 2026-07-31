@@ -28,19 +28,36 @@ namespace Vinyl.Widgets {
             this.station = station;
             this.rect = { x, y, w, h };
 
-            var flag_path = station.get_flag_path ();
-            var surface = SDLImage.load (flag_path);
-            if (surface == null) {
-                warning ("Could not load flag: %s – %s", flag_path, SDL.get_error ());
-            } else {
-                this.flag_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-            }
+            load_flag (renderer, station);
 
             if (shared_connecting_texture == null) {
                 var conn_surface = SDLImage.load (Constants.CONNECTING_ICON_PATH);
                 if (conn_surface != null) {
                     shared_connecting_texture = SDL.Video.Texture.create_from_surface (renderer, conn_surface);
                 }
+            }
+        }
+
+        public void bind_station (SDL.Video.Renderer renderer, Vinyl.Radio.RadioStation new_station) {
+            if (this.station == new_station) return;
+            bool same_flag = (this.station.country_code == new_station.country_code);
+            this.station = new_station;
+            cached_name_texture = null;
+            cached_country_texture = null;
+            cached_max_text_w = -1;
+            if (!same_flag) {
+                load_flag (renderer, new_station);
+            }
+        }
+
+        private void load_flag (SDL.Video.Renderer renderer, Vinyl.Radio.RadioStation station) {
+            var flag_path = station.get_flag_path ();
+            var surface = SDLImage.load (flag_path);
+            if (surface == null) {
+                warning ("Could not load flag: %s – %s", flag_path, SDL.get_error ());
+                flag_texture = null;
+            } else {
+                this.flag_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
             }
         }
 

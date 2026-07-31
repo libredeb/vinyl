@@ -27,6 +27,17 @@ namespace Vinyl.Widgets {
             this.rect = { x, y, w, h };
         }
 
+        public void bind_track (Vinyl.Library.Track new_track) {
+            if (this.track == new_track) return;
+            bool same_art = (this.track.album_art_path == new_track.album_art_path);
+            this.track = new_track;
+            invalidate_text_cache ();
+            if (!same_art) {
+                album_art_texture = null;
+                texture_loaded = false;
+            }
+        }
+
         public void refresh_cover (string new_path) {
             track.album_art_path = new_path;
             album_art_texture = null;

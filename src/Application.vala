@@ -30,6 +30,10 @@ namespace Vinyl {
         const int TRANSITION_SPEED = 3000;
 
         private uint last_frame_time = 0;
+        private uint _last_activity_ms = 0;
+        private const uint ACTIVITY_TIMEOUT_MS = 500;
+        private const uint FRAME_TIME_ACTIVE = 16;   // ~60fps
+        private const uint FRAME_TIME_IDLE = 33;     // ~30fps
 
         private SDL.Video.Window window;
         private SDL.Video.Renderer renderer;
@@ -144,6 +148,7 @@ namespace Vinyl {
             }
 
             last_frame_time = SDL.Timer.get_ticks ();
+            _last_activity_ms = last_frame_time;
 
             while (!this.quit) {
                 uint frame_start = SDL.Timer.get_ticks ();
@@ -164,9 +169,12 @@ namespace Vinyl {
                 this.update (delta);
                 this.render ();
 
+                bool active = is_animating ()
+                    || (frame_start - _last_activity_ms) < ACTIVITY_TIMEOUT_MS;
+                uint target_ms = active ? FRAME_TIME_ACTIVE : FRAME_TIME_IDLE;
                 uint elapsed = SDL.Timer.get_ticks () - frame_start;
-                if (elapsed < 16) {
-                    SDL.Timer.delay (16 - elapsed);
+                if (elapsed < target_ms) {
+                    SDL.Timer.delay (target_ms - elapsed);
                 }
             }
 
@@ -337,6 +345,7 @@ namespace Vinyl {
         private void handle_events () {
             SDL.Event e;
             while (SDL.Event.poll (out e) != 0) {
+                mark_activity ();
                 if (e.type == SDL.EventType.QUIT) {
                     quit = true;
                 } else if (e.type == SDL.EventType.MOUSEBUTTONDOWN) {
@@ -2919,6 +2928,36 @@ namespace Vinyl {
                 track_list.reload_tracks (renderer, filtered);
             }
             current_screen = Vinyl.Utils.Screen.TRANSITION_TO_LIBRARY;
+        }
+
+        private bool is_animating () {
+            switch (current_screen) {
+                case Vinyl.Utils.Screen.TRANSITION_TO_LIBRARY_MENU:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_LIBRARY_MENU_TO_MAIN:
+                case Vinyl.Utils.Screen.TRANSITION_TO_CATEGORY_LIST:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_CATEGORY_LIST_TO_LIBRARY_MENU:
+                case Vinyl.Utils.Screen.TRANSITION_TO_LIBRARY:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_LIBRARY_TO_LIBRARY_MENU:
+                case Vinyl.Utils.Screen.TRANSITION_TO_MAIN:
+                case Vinyl.Utils.Screen.TRANSITION_TO_NOW_PLAYING:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_NOW_PLAYING_TO_LIBRARY:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_NOW_PLAYING_TO_MAIN:
+                case Vinyl.Utils.Screen.TRANSITION_TO_RADIO:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_RADIO_TO_MAIN:
+                case Vinyl.Utils.Screen.TRANSITION_TO_RADIO_NOW_PLAYING:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_RADIO_NOW_PLAYING_TO_RADIO:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_RADIO_NOW_PLAYING_TO_MAIN:
+                case Vinyl.Utils.Screen.TRANSITION_TO_SEARCH:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_SEARCH_TO_MAIN:
+                case Vinyl.Utils.Screen.TRANSITION_FROM_NOW_PLAYING_TO_SEARCH:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private void mark_activity () {
+            _last_activity_ms = SDL.Timer.get_ticks ();
         }
 
         private void cleanup () {
