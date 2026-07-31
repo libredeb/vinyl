@@ -70,11 +70,9 @@ namespace Vinyl.Widgets {
 
         public void update_cover (string? art_path) {
             if (art_path != null) {
-                var surface = SDLImage.load (art_path);
-                if (surface != null) {
-                    this.cover_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-                    return;
-                }
+                this.cover_texture = Vinyl.Utils.Drawing.load_texture_scaled (
+                    renderer, art_path, 250);
+                if (this.cover_texture != null) return;
             }
             load_default_cover ();
         }

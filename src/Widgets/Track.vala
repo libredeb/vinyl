@@ -55,10 +55,9 @@ namespace Vinyl.Widgets {
             texture_loaded = true;
 
             if (track.album_art_path != null) {
-                var surface = SDLImage.load (track.album_art_path);
-                if (surface != null) {
-                    this.album_art_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-                }
+                int art_max = (int)(this.rect.h * 0.8);
+                this.album_art_texture = Vinyl.Utils.Drawing.load_texture_scaled (
+                    renderer, track.album_art_path, art_max);
             }
 
             if (default_cover_texture == null) {

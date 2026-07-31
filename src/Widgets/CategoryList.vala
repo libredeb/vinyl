@@ -46,14 +46,12 @@ namespace Vinyl.Widgets {
             this.item_textures = new SDL.Video.Texture?[this.items.size];
             if (cover_paths != null) {
                 this.has_item_textures = true;
+                int icon_max = (int)(this.item_height * 0.6);
                 for (int i = 0; i < this.items.size; i++) {
                     string name = this.items.get (i);
                     if (cover_paths.has_key (name) && cover_paths.get (name) != null) {
-                        var surface = SDLImage.load (cover_paths.get (name));
-                        if (surface != null) {
-                            this.item_textures[i] =
-                                SDL.Video.Texture.create_from_surface (renderer, surface);
-                        }
+                        this.item_textures[i] = Vinyl.Utils.Drawing.load_texture_scaled (
+                            renderer, cover_paths.get (name), icon_max);
                     }
                 }
                 var default_surface = SDLImage.load (Constants.DEFAULT_COVER_ICON_PATH);

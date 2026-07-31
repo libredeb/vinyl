@@ -59,10 +59,8 @@ namespace Vinyl.Widgets {
             this.height = height;
 
             if (track.album_art_path != null) {
-                var surface = SDLImage.load (track.album_art_path);
-                if (surface != null) {
-                    this.cover_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-                }
+                this.cover_texture = Vinyl.Utils.Drawing.load_texture_scaled (
+                    renderer, track.album_art_path, 300);
             }
             this.player_controls = new PlayerControls (renderer, x, y + height - 100, width, 100);
             this.player_controls.update_state (current_track_index, total_tracks);
@@ -83,12 +81,8 @@ namespace Vinyl.Widgets {
         public void update_track (Vinyl.Library.Track new_track) {
             this.track = new_track;
             if (track.album_art_path != null) {
-                var surface = SDLImage.load (track.album_art_path);
-                if (surface != null) {
-                    this.cover_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-                } else {
-                    this.cover_texture = null;
-                }
+                this.cover_texture = Vinyl.Utils.Drawing.load_texture_scaled (
+                    renderer, track.album_art_path, 300);
             } else {
                 this.cover_texture = null;
             }
