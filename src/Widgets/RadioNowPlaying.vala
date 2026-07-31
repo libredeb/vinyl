@@ -20,6 +20,13 @@ namespace Vinyl.Widgets {
         private unowned Vinyl.Radio.RadioPlayer? radio_player;
         private ulong album_art_signal_id = 0;
 
+        private SDL.Video.Texture? cached_name_texture = null;
+        private int cached_name_tw = 0;
+        private int cached_name_th = 0;
+        private SDL.Video.Texture? cached_country_texture = null;
+        private int cached_country_tw = 0;
+        private int cached_country_th = 0;
+
         public RadioNowPlaying (
             SDL.Video.Renderer renderer,
             Vinyl.Radio.RadioStation station,
@@ -53,6 +60,12 @@ namespace Vinyl.Widgets {
             this.player_controls.rewind_button.disabled = true;
             this.player_controls.forward_button.disabled = true;
             load_default_cover ();
+            invalidate_text_cache ();
+        }
+
+        private void invalidate_text_cache () {
+            cached_name_texture = null;
+            cached_country_texture = null;
         }
 
         public void update_cover (string? art_path) {
@@ -66,11 +79,6 @@ namespace Vinyl.Widgets {
             load_default_cover ();
         }
 
-        /**
-         * Connects to the RadioPlayer's album_art_changed signal so the
-         * cover texture is updated automatically when GStreamer TAG
-         * messages provide embedded images from the stream metadata.
-         */
         private void connect_player (Vinyl.Radio.RadioPlayer player) {
             this.radio_player = player;
             this.album_art_signal_id = player.album_art_changed.connect (
@@ -115,29 +123,44 @@ namespace Vinyl.Widgets {
             }
 
             int info_y = art_y + art_size + 30;
-            render_text_centered (station.station_name, info_y, true, font_bold);
+            int max_width = this.width - 80;
+
+            ensure_name_texture (font_bold, max_width);
+            if (cached_name_texture != null) {
+                int tw = int.min (cached_name_tw, max_width);
+                int tx = this.x + (this.width - tw) / 2;
+                renderer.copy (cached_name_texture, null, {tx, info_y, tw, cached_name_th});
+            }
             info_y += 45;
-            render_text_centered (station.country_name, info_y, false, font);
+
+            ensure_country_texture (font, max_width);
+            if (cached_country_texture != null) {
+                int tw = int.min (cached_country_tw, max_width);
+                int tx = this.x + (this.width - tw) / 2;
+                renderer.copy (cached_country_texture, null, {tx, info_y, tw, cached_country_th});
+            }
 
             player_controls.render ();
         }
 
-        private void render_text_centered (string text, int y, bool is_bold, SDLTTF.Font? font) {
-            if (font == null) {
-                return;
+        private void ensure_name_texture (SDLTTF.Font? font, int max_width) {
+            if (cached_name_texture != null || font == null) return;
+            var surface = font.render (station.station_name, {255, 255, 255, 255});
+            if (surface == null) return;
+            cached_name_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            if (cached_name_texture != null) {
+                cached_name_texture.query (null, null, out cached_name_tw, out cached_name_th);
             }
-            var surface = font.render (text, {255, 255, 255, 255});
-            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-            int text_width = 0;
-            int text_height = 0;
-            texture.query (null, null, out text_width, out text_height);
+        }
 
-            int max_width = this.width - 80;
-            if (text_width > max_width) {
-                text_width = max_width;
+        private void ensure_country_texture (SDLTTF.Font? font, int max_width) {
+            if (cached_country_texture != null || font == null) return;
+            var surface = font.render (station.country_name, {255, 255, 255, 255});
+            if (surface == null) return;
+            cached_country_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            if (cached_country_texture != null) {
+                cached_country_texture.query (null, null, out cached_country_tw, out cached_country_th);
             }
-            int tx = this.x + (this.width - text_width) / 2;
-            renderer.copy (texture, null, {tx, y, text_width, text_height});
         }
     }
 }

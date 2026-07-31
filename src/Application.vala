@@ -3,6 +3,8 @@
  * SPDX-FileCopyrightText: 2016 Juan Pablo Lozano <libredeb@gmail.com>
  */
 namespace Vinyl {
+    private static int _gst_init_done = 0;
+
     /**
      * Ensures GStreamer is initialized. Safe to call from any thread and
      * multiple times — gst_init uses g_once internally.
@@ -10,6 +12,15 @@ namespace Vinyl {
     public static void ensure_gst () {
         unowned string[]? no_args = null;
         Gst.init (ref no_args);
+        AtomicInt.set (ref _gst_init_done, 1);
+    }
+
+    /**
+     * Returns true once GStreamer initialization has completed.
+     * Non-blocking — safe to poll from the main loop.
+     */
+    public static bool gst_is_ready () {
+        return AtomicInt.get (ref _gst_init_done) != 0;
     }
 
     class Application {

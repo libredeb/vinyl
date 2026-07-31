@@ -7,20 +7,41 @@ using Gst;
 
 namespace Vinyl.Radio {
     public class RadioPlayer : GLib.Object {
-        private Gst.Element playbin;
+        private Gst.Element? playbin = null;
         private bool _is_playing = false;
         private RadioStation? current_station = null;
+        private RadioStation? _pending_station = null;
         private string? _cached_art_path = null;
 
         public signal void state_changed (bool is_playing);
         public signal void album_art_changed (string? art_path);
 
         public RadioPlayer () {
+            try_init_playbin ();
+        }
+
+        /**
+         * Attempts to create the GStreamer playbin element.
+         * Returns true if playbin is ready, false if GStreamer is still initializing.
+         */
+        private bool try_init_playbin () {
+            if (playbin != null) return true;
+            if (!Vinyl.gst_is_ready ()) return false;
             Vinyl.ensure_gst ();
             playbin = Gst.ElementFactory.make ("playbin", "radio-playbin");
+            return playbin != null;
         }
 
         public void play_station (RadioStation station) {
+            if (!try_init_playbin ()) {
+                _pending_station = station;
+                current_station = station;
+                return;
+            }
+            play_station_internal (station);
+        }
+
+        private void play_station_internal (RadioStation station) {
             stop ();
             current_station = station;
             _cached_art_path = null;
@@ -30,6 +51,14 @@ namespace Vinyl.Radio {
         }
 
         public void handle_messages () {
+            if (playbin == null) {
+                if (try_init_playbin () && _pending_station != null) {
+                    var station = _pending_station;
+                    _pending_station = null;
+                    play_station_internal (station);
+                }
+                return;
+            }
             var bus = playbin.get_bus ();
             Gst.Message message;
             while ((message = bus.pop ()) != null) {
@@ -93,6 +122,7 @@ namespace Vinyl.Radio {
         }
 
         public void play_pause () {
+            if (playbin == null) return;
             if (_is_playing) {
                 playbin.set_state (Gst.State.PAUSED);
                 _is_playing = false;
@@ -103,11 +133,8 @@ namespace Vinyl.Radio {
         }
 
         private void play () {
-            var ret = playbin.set_state (Gst.State.PLAYING);
-            if (ret == Gst.StateChangeReturn.ASYNC) {
-                Gst.State current, pending;
-                playbin.get_state (out current, out pending, 100 * Gst.MSECOND);
-            }
+            if (playbin == null) return;
+            playbin.set_state (Gst.State.PLAYING);
             _is_playing = true;
             state_changed (_is_playing);
         }
@@ -123,20 +150,22 @@ namespace Vinyl.Radio {
         public void stop () {
             if (playbin != null) {
                 playbin.set_state (Gst.State.NULL);
-                if (_is_playing) {
-                    _is_playing = false;
-                    state_changed (false);
-                }
+            }
+            if (_is_playing) {
+                _is_playing = false;
+                state_changed (false);
             }
         }
 
         public double get_volume () {
+            if (playbin == null) return 1.0;
             double vol = 0;
             playbin.get ("volume", out vol);
             return vol;
         }
 
         public void set_volume (double vol) {
+            if (playbin == null) return;
             playbin.set ("volume", vol);
         }
     }

@@ -18,7 +18,12 @@ namespace Vinyl.Widgets {
         public bool is_focused = false;
         private SDL.Video.Rect rect;
 
-        private const string ELLIPSIS = "\u2026";
+        private SDL.Video.Texture?[] cached_name_textures;
+        private int[] cached_name_tw;
+        private int[] cached_name_th;
+        private SDL.Video.Texture?[] cached_initial_textures;
+        private int[] cached_initial_tw;
+        private int[] cached_initial_th;
 
         public CategoryList (
             SDL.Video.Renderer renderer,
@@ -62,6 +67,13 @@ namespace Vinyl.Widgets {
             if (arrow_surface != null) {
                 this.arrow_texture = SDL.Video.Texture.create_from_surface (renderer, arrow_surface);
             }
+
+            cached_name_textures = new SDL.Video.Texture?[this.items.size];
+            cached_name_tw = new int[this.items.size];
+            cached_name_th = new int[this.items.size];
+            cached_initial_textures = new SDL.Video.Texture?[this.items.size];
+            cached_initial_tw = new int[this.items.size];
+            cached_initial_th = new int[this.items.size];
         }
 
         public void scroll_up () {
@@ -108,17 +120,12 @@ namespace Vinyl.Widgets {
                 if (use_initials) {
                     renderer.set_draw_color (245, 197, 24, 255);
                     renderer.fill_rect (icon_dest);
-                    string initials = get_initials (items.get (i));
-                    var init_surface = font.render (initials, {40, 40, 40, 255});
-                    if (init_surface != null) {
-                        var init_texture = SDL.Video.Texture.create_from_surface (renderer, init_surface);
-                        if (init_texture != null) {
-                            int itw, ith;
-                            init_texture.query (null, null, out itw, out ith);
-                            int ix = (int) icon_dest.x + ((int) icon_dest.w - itw) / 2;
-                            int iy = (int) icon_dest.y + ((int) icon_dest.h - ith) / 2;
-                            renderer.copy (init_texture, null, {ix, iy, itw, ith});
-                        }
+                    ensure_initial_texture (renderer, font, i);
+                    if (cached_initial_textures[i] != null) {
+                        int ix = (int) icon_dest.x + ((int) icon_dest.w - cached_initial_tw[i]) / 2;
+                        int iy = (int) icon_dest.y + ((int) icon_dest.h - cached_initial_th[i]) / 2;
+                        renderer.copy (cached_initial_textures[i], null,
+                            {ix, iy, cached_initial_tw[i], cached_initial_th[i]});
                     }
                 } else if (has_item_textures) {
                     if (item_textures[i] != null) {
@@ -130,8 +137,12 @@ namespace Vinyl.Widgets {
 
                 int text_x = (int) icon_dest.x + (int) icon_dest.w + 40;
                 int max_tw = (int) row_rect.w - text_x - 90;
-                render_ellipsized (renderer, font, items.get (i), {255, 255, 255, 255},
-                    text_x, (int)(row_y + (item_height / 2)), max_tw);
+                ensure_name_texture (renderer, font, i, max_tw);
+                if (cached_name_textures[i] != null) {
+                    int dest_y = (int)(row_y + (item_height / 2)) - (cached_name_th[i] / 2);
+                    renderer.copy (cached_name_textures[i], null,
+                        {text_x, dest_y, cached_name_tw[i], cached_name_th[i]});
+                }
 
                 if (arrow_texture != null) {
                     renderer.copy (arrow_texture, null, {
@@ -141,6 +152,49 @@ namespace Vinyl.Widgets {
                     });
                 }
             }
+        }
+
+        private void ensure_name_texture (SDL.Video.Renderer renderer, SDLTTF.Font font, int index, int max_width) {
+            if (cached_name_textures[index] != null) return;
+            string text = items.get (index);
+            int tw, th;
+            font.get_size (text, out tw, out th);
+
+            string display_text = text;
+            if (tw > max_width) {
+                int extent, count;
+                int ellipsis_w, ellipsis_h;
+                font.get_size ("\xe2\x80\xa6", out ellipsis_w, out ellipsis_h);
+                int available = max_width - ellipsis_w;
+                if (available > 0) {
+                    font.measure_text (text, available, out extent, out count);
+                    if (count > 0) {
+                        display_text = text.substring (0, text.index_of_nth_char (count)) + "\xe2\x80\xa6";
+                    } else {
+                        display_text = "\xe2\x80\xa6";
+                    }
+                } else {
+                    display_text = "\xe2\x80\xa6";
+                }
+            }
+
+            var surface = font.render (display_text, {255, 255, 255, 255});
+            if (surface == null) return;
+            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            if (texture == null) return;
+            texture.query (null, null, out cached_name_tw[index], out cached_name_th[index]);
+            cached_name_textures[index] = texture;
+        }
+
+        private void ensure_initial_texture (SDL.Video.Renderer renderer, SDLTTF.Font font, int index) {
+            if (cached_initial_textures[index] != null) return;
+            string initials = get_initials (items.get (index));
+            var surface = font.render (initials, {40, 40, 40, 255});
+            if (surface == null) return;
+            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            if (texture == null) return;
+            texture.query (null, null, out cached_initial_tw[index], out cached_initial_th[index]);
+            cached_initial_textures[index] = texture;
         }
 
         private string get_initials (string name) {
@@ -155,42 +209,6 @@ namespace Vinyl.Widgets {
                 return "?";
             }
             return sb.str;
-        }
-
-        private void render_ellipsized (
-            SDL.Video.Renderer renderer,
-            SDLTTF.Font font,
-            string text,
-            SDL.Video.Color color,
-            int x, int center_y,
-            int max_width
-        ) {
-            string display_text = text;
-            var surface = font.render (display_text, color);
-            if (surface == null) return;
-            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-            if (texture == null) return;
-            int tw, th;
-            texture.query (null, null, out tw, out th);
-
-            if (tw > max_width) {
-                string truncated = text;
-                while (truncated.length > 1) {
-                    truncated = truncated.substring (0, truncated.length - 1);
-                    display_text = truncated + ELLIPSIS;
-                    surface = font.render (display_text, color);
-                    if (surface == null) return;
-                    texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-                    if (texture == null) return;
-                    texture.query (null, null, out tw, out th);
-                    if (tw <= max_width) {
-                        break;
-                    }
-                }
-            }
-
-            int dest_y = center_y - (th / 2);
-            renderer.copy (texture, null, {x, dest_y, tw, th});
         }
 
         public bool is_clicked (int mouse_x, int mouse_y, out string? name) {

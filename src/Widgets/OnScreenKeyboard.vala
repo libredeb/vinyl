@@ -109,15 +109,7 @@ namespace Vinyl.Widgets {
 
         public void render (SDL.Video.Renderer renderer, SDLTTF.Font font) {
             ensure_textures (renderer);
-
-            if (letter_height < 0) {
-                var ref_s = font.render ("A", {255, 255, 255, 255});
-                if (ref_s != null) {
-                    letter_height = ref_s.h;
-                } else {
-                    letter_height = 20;
-                }
-            }
+            ensure_key_textures (renderer, font);
 
             renderer.set_draw_color (10, 10, 12, 255);
             renderer.fill_rect (rect);
@@ -164,24 +156,81 @@ namespace Vinyl.Widgets {
                         int iy = y + (key_h - icon_size) / 2;
                         renderer.copy (space_icon, null, {ix, iy, icon_size, icon_size});
                     } else {
-                        SDL.Video.Color text_color;
-                        if (is_key_focused) {
-                            text_color = {0, 0, 0, 255};
-                        } else {
-                            text_color = {255, 255, 255, 255};
+                        int flat_idx = get_flat_index (r, c);
+                        SDL.Video.Texture? tex = is_key_focused
+                            ? key_textures_focused[flat_idx]
+                            : key_textures_normal[flat_idx];
+                        if (tex != null) {
+                            int tw = key_tw[flat_idx];
+                            int th = key_th[flat_idx];
+                            int tx = x + (this_key_w - tw) / 2;
+                            int ty = y + (key_h - th) / 2;
+                            renderer.copy (tex, null, {tx, ty, tw, th});
                         }
+                    }
+                }
+            }
+        }
 
-                        var surface = font.render (key, text_color);
-                        if (surface != null) {
-                            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-                            if (texture != null) {
-                                int tw, th;
-                                texture.query (null, null, out tw, out th);
-                                int tx = x + (this_key_w - tw) / 2;
-                                int ty = y + (key_h - th) / 2;
-                                renderer.copy (texture, null, {tx, ty, tw, th});
-                            }
+        private SDL.Video.Texture?[] key_textures_normal;
+        private SDL.Video.Texture?[] key_textures_focused;
+        private int[] key_tw;
+        private int[] key_th;
+        private bool key_textures_built = false;
+
+        private int get_flat_index (int row, int col) {
+            int idx = 0;
+            for (int r = 0; r < row; r++) {
+                idx += rows.get (r).size;
+            }
+            return idx + col;
+        }
+
+        private int get_total_keys () {
+            int total = 0;
+            for (int r = 0; r < rows.size; r++) {
+                total += rows.get (r).size;
+            }
+            return total;
+        }
+
+        private void ensure_key_textures (SDL.Video.Renderer renderer, SDLTTF.Font font) {
+            if (key_textures_built) return;
+            key_textures_built = true;
+
+            if (letter_height < 0) {
+                var ref_s = font.render ("A", {255, 255, 255, 255});
+                if (ref_s != null) {
+                    letter_height = ref_s.h;
+                } else {
+                    letter_height = 20;
+                }
+            }
+
+            int total = get_total_keys ();
+            key_textures_normal = new SDL.Video.Texture?[total];
+            key_textures_focused = new SDL.Video.Texture?[total];
+            key_tw = new int[total];
+            key_th = new int[total];
+
+            for (int r = 0; r < rows.size; r++) {
+                var row = rows.get (r);
+                for (int c = 0; c < row.size; c++) {
+                    string key = row.get (c);
+                    if (key == KEY_BACKSPACE || key == KEY_SPACE) continue;
+                    int idx = get_flat_index (r, c);
+
+                    var normal_surface = font.render (key, {255, 255, 255, 255});
+                    if (normal_surface != null) {
+                        key_textures_normal[idx] = SDL.Video.Texture.create_from_surface (renderer, normal_surface);
+                        if (key_textures_normal[idx] != null) {
+                            key_textures_normal[idx].query (null, null, out key_tw[idx], out key_th[idx]);
                         }
+                    }
+
+                    var focused_surface = font.render (key, {0, 0, 0, 255});
+                    if (focused_surface != null) {
+                        key_textures_focused[idx] = SDL.Video.Texture.create_from_surface (renderer, focused_surface);
                     }
                 }
             }

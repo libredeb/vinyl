@@ -10,7 +10,7 @@ namespace Vinyl.Widgets {
         public PlayerControls player_controls;
         private SDL.Video.Rect progress_bar_rect;
 
-        private float progress = 0.5f; // 0.0 to 1.0
+        private float progress = 0.5f;
         private SDL.Video.Texture? progressbar_slider_texture;
 
         public IconButton favorite_button;
@@ -26,6 +26,24 @@ namespace Vinyl.Widgets {
         private const int MARQUEE_PADDING = 40;
         private const int MARQUEE_GAP = 80;
         private const double MARQUEE_SPEED = 50.0;
+
+        private SDL.Video.Texture? cached_title_texture = null;
+        private int cached_title_tw = 0;
+        private int cached_title_th = 0;
+        private SDL.Video.Texture? cached_artist_texture = null;
+        private int cached_artist_tw = 0;
+        private int cached_artist_th = 0;
+        private SDL.Video.Texture? cached_album_texture = null;
+        private int cached_album_tw = 0;
+        private int cached_album_th = 0;
+        private SDL.Video.Texture? cached_time_texture = null;
+        private int cached_time_tw = 0;
+        private int cached_time_th = 0;
+        private string cached_time_str = "";
+        private SDL.Video.Texture? cached_remaining_texture = null;
+        private int cached_remaining_tw = 0;
+        private int cached_remaining_th = 0;
+        private string cached_remaining_str = "";
 
         public NowPlaying (
             SDL.Video.Renderer renderer,
@@ -44,9 +62,6 @@ namespace Vinyl.Widgets {
                 var surface = SDLImage.load (track.album_art_path);
                 if (surface != null) {
                     this.cover_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-                } else {
-                    warning ("Error loading cover image: %s", SDL.get_error ());
-                    this.cover_texture = null;
                 }
             }
             this.player_controls = new PlayerControls (renderer, x, y + height - 100, width, 100);
@@ -54,9 +69,6 @@ namespace Vinyl.Widgets {
             this.player_controls.update_seek_state (0, 0);
 
             this.progressbar_slider_texture = SDLImage.load_texture (renderer, Constants.PROGRESSBAR_SLIDER_PATH);
-            if (this.progressbar_slider_texture == null) {
-                warning ("Error loading progressbar slider image: %s", SDL.get_error ());
-            }
 
             string fav_icon = track.favorite
                 ? Constants.FAVORITES_ON_ICON_PATH
@@ -75,13 +87,19 @@ namespace Vinyl.Widgets {
                 if (surface != null) {
                     this.cover_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
                 } else {
-                    warning ("Error loading cover image: %s", SDL.get_error ());
                     this.cover_texture = null;
                 }
             } else {
                 this.cover_texture = null;
             }
+            invalidate_track_textures ();
             update_favorite_icon ();
+        }
+
+        private void invalidate_track_textures () {
+            cached_title_texture = null;
+            cached_artist_texture = null;
+            cached_album_texture = null;
         }
 
         public void update_favorite_icon () {
@@ -105,7 +123,6 @@ namespace Vinyl.Widgets {
             update_time_display (position, duration);
         }
 
-        /** After a relative seek, {@link progress} is already correct; do not use pipeline position yet. */
         public void sync_ui_after_relative_seek (Vinyl.Player player) {
             int64 duration = player.get_duration ();
             if (duration <= 0) {
@@ -154,30 +171,53 @@ namespace Vinyl.Widgets {
             SDLTTF.Font? font_bold,
             SDLTTF.Font? font_small
         ) {
-            // Render favorite button
             favorite_button.render (renderer);
 
-            // Render cover
             int art_size = 300;
             int art_x = this.x + (this.width - art_size) / 2;
             int art_y = this.y + 40;
             if (cover_texture != null) {
                 renderer.copy (cover_texture, null, {art_x, art_y, art_size, art_size});
             } else {
-                // Render placeholder
                 renderer.set_draw_color (50, 50, 60, 255);
                 renderer.fill_rect ({art_x, art_y, art_size, art_size});
             }
 
-            // Render track info
             int info_y = art_y + art_size + 20;
-            render_text_centered (track.title, info_y, true, font_bold);
-            info_y += 40;
-            render_text_centered (track.artist, info_y, false, font);
-            info_y += 30;
-            render_text_centered (track.album, info_y, false, font_small);
+            int max_width = this.width - MARQUEE_PADDING * 2;
 
-            // Render progress bar
+            ensure_title_texture (font_bold);
+            if (cached_title_texture != null) {
+                if (cached_title_tw <= max_width) {
+                    int tx = this.x + (this.width - cached_title_tw) / 2;
+                    renderer.copy (cached_title_texture, null, {tx, info_y, cached_title_tw, cached_title_th});
+                } else {
+                    render_marquee (cached_title_texture, cached_title_tw, cached_title_th, info_y, max_width);
+                }
+            }
+            info_y += 40;
+
+            ensure_artist_texture (font);
+            if (cached_artist_texture != null) {
+                if (cached_artist_tw <= max_width) {
+                    int tx = this.x + (this.width - cached_artist_tw) / 2;
+                    renderer.copy (cached_artist_texture, null, {tx, info_y, cached_artist_tw, cached_artist_th});
+                } else {
+                    render_marquee (cached_artist_texture, cached_artist_tw, cached_artist_th, info_y, max_width);
+                }
+            }
+            info_y += 30;
+
+            ensure_album_texture (font_small);
+            if (cached_album_texture != null) {
+                if (cached_album_tw <= max_width) {
+                    int tx = this.x + (this.width - cached_album_tw) / 2;
+                    renderer.copy (cached_album_texture, null, {tx, info_y, cached_album_tw, cached_album_th});
+                } else {
+                    render_marquee (cached_album_texture, cached_album_tw, cached_album_th, info_y, max_width);
+                }
+            }
+
             int progress_y = info_y + 30;
             int progress_width = this.width - 140;
             int progress_x = this.x + 70;
@@ -186,7 +226,6 @@ namespace Vinyl.Widgets {
             renderer.set_draw_color (80, 80, 90, 255);
             Vinyl.Utils.Drawing.draw_rounded_rect (renderer, progress_bar_rect);
 
-            // Filled width follows self.progress (kept in sync via update_progress).
             int progress_width_pixels = (int) (progress_width * progress);
             var progress_bar_fg = SDL.Video.Rect () {
                 x = progress_x, y = progress_y, w = progress_width_pixels, h = 9
@@ -196,7 +235,6 @@ namespace Vinyl.Widgets {
                 Vinyl.Utils.Drawing.draw_rounded_rect (renderer, progress_bar_fg);
             }
 
-            // Render slider
             if (progressbar_slider_texture != null) {
                 int slider_width = 0;
                 int slider_height = 0;
@@ -206,42 +244,72 @@ namespace Vinyl.Widgets {
                 renderer.copy (progressbar_slider_texture, null, {slider_x, slider_y, slider_width, slider_height});
             }
 
-            // Render timestamps
-            render_text (this.x + 70, progress_y + 20, false, font_small, current_time_str);
-            render_text_right_aligned (
-                this.x + 70 + progress_width, progress_y + 20, false, font_small, remaining_time_str);
+            render_time_text (renderer, font_small, this.x + 70, progress_y + 20, false);
+            render_remaining_text (renderer, font_small, this.x + 70 + progress_width, progress_y + 20);
 
             player_controls.render ();
         }
 
-        private void render_text (int x, int y, bool is_bold, SDLTTF.Font? font, string text) {
-            if (font == null) {
-                return;
+        private void ensure_title_texture (SDLTTF.Font? font) {
+            if (cached_title_texture != null || font == null) return;
+            var surface = font.render (track.title, {255, 255, 255, 255});
+            if (surface == null) return;
+            cached_title_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            if (cached_title_texture != null) {
+                cached_title_texture.query (null, null, out cached_title_tw, out cached_title_th);
             }
-            var surface = font.render (text, {255, 255, 255, 255});
-            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-            int text_width = 0;
-            int text_height = 0;
-            texture.query (null, null, out text_width, out text_height);
-            renderer.copy (texture, null, {x, y, text_width, text_height});
         }
 
-        private void render_text_centered (string text, int y, bool is_bold, SDLTTF.Font? font) {
-            if (font == null) {
-                return;
+        private void ensure_artist_texture (SDLTTF.Font? font) {
+            if (cached_artist_texture != null || font == null) return;
+            var surface = font.render (track.artist, {255, 255, 255, 255});
+            if (surface == null) return;
+            cached_artist_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            if (cached_artist_texture != null) {
+                cached_artist_texture.query (null, null, out cached_artist_tw, out cached_artist_th);
             }
-            var surface = font.render (text, {255, 255, 255, 255});
-            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-            int text_width = 0;
-            int text_height = 0;
-            texture.query (null, null, out text_width, out text_height);
+        }
 
-            int max_width = this.width - MARQUEE_PADDING * 2;
-            if (text_width <= max_width) {
-                int tx = this.x + (this.width - text_width) / 2;
-                renderer.copy (texture, null, {tx, y, text_width, text_height});
-            } else {
-                render_marquee (texture, text_width, text_height, y, max_width);
+        private void ensure_album_texture (SDLTTF.Font? font) {
+            if (cached_album_texture != null || font == null) return;
+            var surface = font.render (track.album, {255, 255, 255, 255});
+            if (surface == null) return;
+            cached_album_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            if (cached_album_texture != null) {
+                cached_album_texture.query (null, null, out cached_album_tw, out cached_album_th);
+            }
+        }
+
+        private void render_time_text (SDL.Video.Renderer renderer, SDLTTF.Font? font, int tx, int ty, bool unused) {
+            if (font == null) return;
+            if (cached_time_str != current_time_str) {
+                cached_time_str = current_time_str;
+                var surface = font.render (current_time_str, {255, 255, 255, 255});
+                if (surface == null) return;
+                cached_time_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+                if (cached_time_texture != null) {
+                    cached_time_texture.query (null, null, out cached_time_tw, out cached_time_th);
+                }
+            }
+            if (cached_time_texture != null) {
+                renderer.copy (cached_time_texture, null, {tx, ty, cached_time_tw, cached_time_th});
+            }
+        }
+
+        private void render_remaining_text (SDL.Video.Renderer renderer, SDLTTF.Font? font, int right_x, int ty) {
+            if (font == null) return;
+            if (cached_remaining_str != remaining_time_str) {
+                cached_remaining_str = remaining_time_str;
+                var surface = font.render (remaining_time_str, {255, 255, 255, 255});
+                if (surface == null) return;
+                cached_remaining_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+                if (cached_remaining_texture != null) {
+                    cached_remaining_texture.query (null, null, out cached_remaining_tw, out cached_remaining_th);
+                }
+            }
+            if (cached_remaining_texture != null) {
+                renderer.copy (cached_remaining_texture, null,
+                    {right_x - cached_remaining_tw, ty, cached_remaining_tw, cached_remaining_th});
             }
         }
 
@@ -276,18 +344,6 @@ namespace Vinyl.Widgets {
                 return;
             }
             renderer.copy (texture, {src_x, 0, vis_w, th}, {dst_x, y, vis_w, th});
-        }
-
-        private void render_text_right_aligned (int x, int y, bool is_bold, SDLTTF.Font? font, string text) {
-            if (font == null) {
-                return;
-            }
-            var surface = font.render (text, {255, 255, 255, 255});
-            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-            int text_width = 0;
-            int text_height = 0;
-            texture.query (null, null, out text_width, out text_height);
-            renderer.copy (texture, null, {x - text_width, y, text_width, text_height});
         }
     }
 }
