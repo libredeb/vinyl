@@ -183,7 +183,7 @@ namespace Vinyl.Widgets {
             var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
             if (texture == null) return;
             texture.query (null, null, out cached_name_tw[index], out cached_name_th[index]);
-            cached_name_textures[index] = texture;
+            cached_name_textures[index] = (owned) texture;
         }
 
         private void ensure_initial_texture (SDL.Video.Renderer renderer, SDLTTF.Font font, int index) {
@@ -194,7 +194,7 @@ namespace Vinyl.Widgets {
             var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
             if (texture == null) return;
             texture.query (null, null, out cached_initial_tw[index], out cached_initial_th[index]);
-            cached_initial_textures[index] = texture;
+            cached_initial_textures[index] = (owned) texture;
         }
 
         private string get_initials (string name) {

@@ -157,7 +157,7 @@ namespace Vinyl.Widgets {
                         renderer.copy (space_icon, null, {ix, iy, icon_size, icon_size});
                     } else {
                         int flat_idx = get_flat_index (r, c);
-                        SDL.Video.Texture? tex = is_key_focused
+                        unowned SDL.Video.Texture? tex = is_key_focused
                             ? key_textures_focused[flat_idx]
                             : key_textures_normal[flat_idx];
                         if (tex != null) {
