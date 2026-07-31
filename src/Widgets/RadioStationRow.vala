@@ -12,6 +12,14 @@ namespace Vinyl.Widgets {
         public bool focused = false;
         public bool is_active = false;
 
+        private SDL.Video.Texture? cached_name_texture = null;
+        private SDL.Video.Texture? cached_country_texture = null;
+        private int cached_name_tw = 0;
+        private int cached_name_th = 0;
+        private int cached_country_tw = 0;
+        private int cached_country_th = 0;
+        private int cached_max_text_w = -1;
+
         public RadioStationRow (
             SDL.Video.Renderer renderer,
             Vinyl.Radio.RadioStation station,
@@ -20,19 +28,36 @@ namespace Vinyl.Widgets {
             this.station = station;
             this.rect = { x, y, w, h };
 
-            var flag_path = station.get_flag_path ();
-            var surface = SDLImage.load (flag_path);
-            if (surface == null) {
-                warning ("Could not load flag: %s – %s", flag_path, SDL.get_error ());
-            } else {
-                this.flag_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-            }
+            load_flag (renderer, station);
 
             if (shared_connecting_texture == null) {
                 var conn_surface = SDLImage.load (Constants.CONNECTING_ICON_PATH);
                 if (conn_surface != null) {
                     shared_connecting_texture = SDL.Video.Texture.create_from_surface (renderer, conn_surface);
                 }
+            }
+        }
+
+        public void bind_station (SDL.Video.Renderer renderer, Vinyl.Radio.RadioStation new_station) {
+            if (this.station == new_station) return;
+            bool same_flag = (this.station.country_code == new_station.country_code);
+            this.station = new_station;
+            cached_name_texture = null;
+            cached_country_texture = null;
+            cached_max_text_w = -1;
+            if (!same_flag) {
+                load_flag (renderer, new_station);
+            }
+        }
+
+        private void load_flag (SDL.Video.Renderer renderer, Vinyl.Radio.RadioStation station) {
+            var flag_path = station.get_flag_path ();
+            var surface = SDLImage.load (flag_path);
+            if (surface == null) {
+                warning ("Could not load flag: %s – %s", flag_path, SDL.get_error ());
+                flag_texture = null;
+            } else {
+                this.flag_texture = SDL.Video.Texture.create_from_surface (renderer, surface);
             }
         }
 
@@ -62,48 +87,81 @@ namespace Vinyl.Widgets {
             int eq_reserve = is_active ? 50 : 0;
             int max_text_w = this.rect.x + (int) this.rect.w - text_x - 20 - eq_reserve;
 
-            render_ellipsized (renderer, font, this.station.station_name, {255, 255, 255, 255},
-                text_x, (int)(this.rect.y + (this.rect.h / 2)), max_text_w, true);
+            if (cached_max_text_w != max_text_w) {
+                cached_name_texture = null;
+                cached_country_texture = null;
+                cached_max_text_w = max_text_w;
+            }
 
-            render_ellipsized (renderer, small_font, this.station.country_name, {200, 200, 200, 255},
-                text_x, (int)(this.rect.y + (this.rect.h / 2)), max_text_w, false);
+            ensure_name_texture (renderer, font, max_text_w);
+            if (cached_name_texture != null) {
+                int dest_y = (int)(this.rect.y + (this.rect.h / 2)) - cached_name_th;
+                renderer.copy (cached_name_texture, null, {text_x, dest_y, cached_name_tw, cached_name_th});
+            }
+
+            ensure_country_texture (renderer, small_font, max_text_w);
+            if (cached_country_texture != null) {
+                int dest_y = (int)(this.rect.y + (this.rect.h / 2));
+                renderer.copy (cached_country_texture, null, {text_x, dest_y, cached_country_tw, cached_country_th});
+            }
 
             if (is_active) {
                 render_spinner (renderer);
             }
         }
 
-        private void render_ellipsized (
+        private void ensure_name_texture (SDL.Video.Renderer renderer, SDLTTF.Font font, int max_width) {
+            if (cached_name_texture != null) return;
+            cached_name_texture = render_ellipsized_to_texture (
+                renderer, font, this.station.station_name, {255, 255, 255, 255}, max_width,
+                out cached_name_tw, out cached_name_th);
+        }
+
+        private void ensure_country_texture (SDL.Video.Renderer renderer, SDLTTF.Font font, int max_width) {
+            if (cached_country_texture != null) return;
+            cached_country_texture = render_ellipsized_to_texture (
+                renderer, font, this.station.country_name, {200, 200, 200, 255}, max_width,
+                out cached_country_tw, out cached_country_th);
+        }
+
+        private static SDL.Video.Texture? render_ellipsized_to_texture (
             SDL.Video.Renderer renderer,
             SDLTTF.Font font,
             string text,
             SDL.Video.Color color,
-            int x, int y,
             int max_width,
-            bool above_baseline
+            out int out_tw,
+            out int out_th
         ) {
-            string display_text = text;
-            var surface = font.render (display_text, color);
-            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            out_tw = 0;
+            out_th = 0;
             int tw, th;
-            texture.query (null, null, out tw, out th);
+            font.get_size (text, out tw, out th);
 
+            string display_text = text;
             if (tw > max_width) {
-                string truncated = text;
-                while (truncated.length > 1) {
-                    truncated = truncated.substring (0, truncated.length - 1);
-                    display_text = truncated + "…";
-                    surface = font.render (display_text, color);
-                    texture = SDL.Video.Texture.create_from_surface (renderer, surface);
-                    texture.query (null, null, out tw, out th);
-                    if (tw <= max_width) {
-                        break;
+                int extent, count;
+                int ellipsis_w, ellipsis_h;
+                font.get_size ("\xe2\x80\xa6", out ellipsis_w, out ellipsis_h);
+                int available = max_width - ellipsis_w;
+                if (available > 0) {
+                    font.measure_text (text, available, out extent, out count);
+                    if (count > 0) {
+                        display_text = text.substring (0, text.index_of_nth_char (count)) + "\xe2\x80\xa6";
+                    } else {
+                        display_text = "\xe2\x80\xa6";
                     }
+                } else {
+                    display_text = "\xe2\x80\xa6";
                 }
             }
 
-            int dest_y = above_baseline ? y - th : y;
-            renderer.copy (texture, null, {x, dest_y, tw, th});
+            var surface = font.render (display_text, color);
+            if (surface == null) return null;
+            var texture = SDL.Video.Texture.create_from_surface (renderer, surface);
+            if (texture == null) return null;
+            texture.query (null, null, out out_tw, out out_th);
+            return texture;
         }
 
         private void render_spinner (SDL.Video.Renderer renderer) {

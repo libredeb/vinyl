@@ -1,5 +1,48 @@
 namespace Vinyl.Utils {
     public class Drawing {
+
+        /**
+         * Loads an image and scales it down to fit within max_size×max_size.
+         * If the image is already smaller, it is returned as-is.
+         * Returns null on failure.
+         */
+        public static SDL.Video.Texture? load_texture_scaled (
+            SDL.Video.Renderer renderer,
+            string path,
+            int max_size
+        ) {
+            var surface = SDLImage.load (path);
+            if (surface == null) return null;
+
+            int sw = surface.w;
+            int sh = surface.h;
+            if (sw <= max_size && sh <= max_size) {
+                return SDL.Video.Texture.create_from_surface (renderer, surface);
+            }
+
+            int dw, dh;
+            if (sw >= sh) {
+                dw = max_size;
+                dh = (int)((double) sh / sw * max_size);
+                if (dh < 1) dh = 1;
+            } else {
+                dh = max_size;
+                dw = (int)((double) sw / sh * max_size);
+                if (dw < 1) dw = 1;
+            }
+
+            var scaled = new SDL.Video.Surface.rgb_with_format (
+                dw, dh, 32, SDL.Video.PixelRAWFormat.RGBA8888
+            );
+            if (scaled == null) {
+                return SDL.Video.Texture.create_from_surface (renderer, surface);
+            }
+
+            var dst_rect = SDL.Video.Rect () { x = 0, y = 0, w = dw, h = dh };
+            surface.blit_scaled (null, scaled, dst_rect);
+            return SDL.Video.Texture.create_from_surface (renderer, scaled);
+        }
+
         private static void draw_filled_circle (SDL.Video.Renderer renderer, int x, int y, int radius) {
             for (int dy = -radius; dy <= radius; dy++) {
                 int dx = (int) GLib.Math.round (GLib.Math.sqrt (radius * radius - dy * dy));
