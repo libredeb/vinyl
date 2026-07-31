@@ -14,7 +14,7 @@ namespace Vinyl.Widgets {
         public int focused_index = 0;
         public bool is_focused = false;
         private SDL.Video.Rect rect;
-        private SDL.Video.Renderer renderer;
+        private unowned SDL.Video.Renderer renderer;
 
         public string? active_station_code { get; set; default = null; }
 

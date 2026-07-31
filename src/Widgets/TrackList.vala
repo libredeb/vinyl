@@ -19,7 +19,7 @@ namespace Vinyl.Widgets {
         private uint last_reveal_ms = 0;
         private const uint REVEAL_INTERVAL_MS = 50;
 
-        private SDL.Video.Renderer renderer;
+        private unowned SDL.Video.Renderer renderer;
 
         public TrackList (
             SDL.Video.Renderer renderer,
