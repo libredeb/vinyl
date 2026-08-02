@@ -65,10 +65,6 @@ namespace Vinyl.Library {
         }
 
         /**
-         * Loads tracks from the database immediately usable by the UI; reconciles with disk
-         * (recursive, symlinks skipped) and persists changes in batched transactions.
-         */
-        /**
          * Synchronous library sync — designed to be called from a background Thread.
          * Scans the music directory, reconciles with the DB, and returns the updated track list.
          */
@@ -375,8 +371,45 @@ namespace Vinyl.Library {
             var artist = tag.artist != "" ? tag.artist : _("Unknown Artist");
             var album = tag.album != "" ? tag.album : _("Unknown Album");
 
-            return new Track (file_path, title, artist, album, null, -1);
+            string? art_path = try_extract_cover_native (file_path, album, artist);
+
+            return new Track (file_path, title, artist, album, art_path, -1);
         }
+
+        /**
+         * Attempts cover art extraction using fast native parsers (no GStreamer).
+         * Returns the cached cover path on success, null if no native parser
+         * is available or no image was found.
+         */
+        private string? try_extract_cover_native (string file_path, string album, string artist) {
+            string filename = "%s-%s.jpg".printf (artist.replace ("/", "_"), album.replace ("/", "_"));
+            var cover_path = Path.build_filename (this.covers_cache_dir, filename);
+
+            if (FileUtils.test (cover_path, FileTest.EXISTS)) {
+                return cover_path;
+            }
+
+            uint8[]? raw_image = null;
+
+            if (file_path.has_suffix (".mp3")) {
+                raw_image = extract_id3v2_apic_from_mp3 (file_path);
+            } else if (file_path.has_suffix (".flac")) {
+                raw_image = extract_cover_from_flac (file_path);
+            } else {
+                return null;
+            }
+
+            if (raw_image != null && raw_image.length > 0) {
+                if (save_prescaled_cover (raw_image, cover_path)) {
+                    return cover_path;
+                }
+            }
+
+            return null;
+        }
+
+        private const int COVER_MAX_SIZE = 300;
+        private const string COVER_JPEG_QUALITY = "85";
 
         private string? save_album_art (string file_path, string album, string artist) {
             string filename = "%s-%s.jpg".printf (artist.replace ("/", "_"), album.replace ("/", "_"));
@@ -386,17 +419,30 @@ namespace Vinyl.Library {
                 return cover_path;
             }
 
-            if (file_path.has_suffix (".wav")) {
+            uint8[]? raw_image = null;
+
+            if (file_path.has_suffix (".mp3")) {
+                raw_image = extract_id3v2_apic_from_mp3 (file_path);
+            } else if (file_path.has_suffix (".wav")) {
                 string? wav_result = extract_cover_from_wav_id3 (file_path, cover_path);
                 if (wav_result != null) {
                     return wav_result;
                 }
                 return null;
+            } else if (file_path.has_suffix (".flac")) {
+                raw_image = extract_cover_from_flac (file_path);
             }
 
+            if (raw_image != null && raw_image.length > 0) {
+                if (save_prescaled_cover (raw_image, cover_path)) {
+                    return cover_path;
+                }
+            }
+
+            // Fallback to GStreamer Discoverer for formats without native parser
             try {
                 Vinyl.ensure_gst ();
-                var discoverer = new Gst.PbUtils.Discoverer ((Gst.ClockTime) (5 * Gst.SECOND));
+                var discoverer = new Gst.PbUtils.Discoverer ((Gst.ClockTime) (3 * Gst.SECOND));
                 var info = discoverer.discover_uri (GLib.Filename.to_uri (file_path, null));
                 Gst.Sample? sample = null;
                 var streams = info.get_stream_list ();
@@ -412,7 +458,9 @@ namespace Vinyl.Library {
                     if (buffer != null) {
                         var pixbuf = get_pixbuf_from_buffer (buffer);
                         if (pixbuf != null) {
-                            pixbuf.savev (cover_path, "jpeg", new string[]{"quality"}, new string[]{"100"});
+                            pixbuf = scale_pixbuf (pixbuf, COVER_MAX_SIZE);
+                            pixbuf.savev (cover_path, "jpeg",
+                                new string[]{"quality"}, new string[]{COVER_JPEG_QUALITY});
                             if (FileUtils.test (cover_path, FileTest.EXISTS)) {
                                 return cover_path;
                             }
@@ -424,6 +472,164 @@ namespace Vinyl.Library {
             }
 
             return null;
+        }
+
+        /**
+         * Reads the ID3v2 tag from the beginning of an MP3 file and extracts
+         * the APIC (cover art) frame — no GStreamer needed.
+         */
+        private uint8[]? extract_id3v2_apic_from_mp3 (string file_path) {
+            try {
+                var file = File.new_for_path (file_path);
+                var input_stream = file.read (null);
+                var dis = new DataInputStream (input_stream);
+                dis.byte_order = DataStreamByteOrder.BIG_ENDIAN;
+
+                uint8[] header = new uint8[10];
+                size_t bytes_read;
+                dis.read_all (header, out bytes_read, null);
+                if (bytes_read < 10) return null;
+
+                if (header[0] != 'I' || header[1] != 'D' || header[2] != '3') {
+                    return null;
+                }
+
+                uint32 tag_size = ((uint32) header[6] << 21)
+                                | ((uint32) header[7] << 14)
+                                | ((uint32) header[8] << 7)
+                                | ((uint32) header[9]);
+
+                if (tag_size == 0 || tag_size > 20 * 1024 * 1024) return null;
+
+                // Seek back to start and read the entire ID3v2 tag in one shot
+                input_stream.seek (0, SeekType.SET, null);
+                uint32 total_size = 10 + tag_size;
+                uint8[] id3_data = new uint8[total_size];
+                size_t total_read;
+                input_stream.read_all (id3_data, out total_read, null);
+                if (total_read < total_size) return null;
+
+                return parse_id3v2_apic_image (id3_data);
+            } catch (Error e) {
+                return null;
+            }
+        }
+
+        /**
+         * Extracts cover art from FLAC metadata block (PICTURE block type 6).
+         * FLAC stores metadata in blocks before audio frames; type 6 is PICTURE.
+         */
+        private uint8[]? extract_cover_from_flac (string file_path) {
+            try {
+                var file = File.new_for_path (file_path);
+                var input_stream = file.read (null);
+                var dis = new DataInputStream (input_stream);
+                dis.byte_order = DataStreamByteOrder.BIG_ENDIAN;
+
+                uint8[] magic = new uint8[4];
+                size_t bytes_read;
+                dis.read_all (magic, out bytes_read, null);
+                if (bytes_read < 4) return null;
+                if (magic[0] != 'f' || magic[1] != 'L' || magic[2] != 'a' || magic[3] != 'C') {
+                    return null;
+                }
+
+                while (true) {
+                    uint8[] block_header = new uint8[4];
+                    dis.read_all (block_header, out bytes_read, null);
+                    if (bytes_read < 4) return null;
+
+                    bool is_last = (block_header[0] & 0x80) != 0;
+                    uint8 block_type = block_header[0] & 0x7F;
+                    uint32 block_length = ((uint32) block_header[1] << 16)
+                                        | ((uint32) block_header[2] << 8)
+                                        | ((uint32) block_header[3]);
+
+                    if (block_type == 6 && block_length > 32) {
+                        uint8[] block_data = new uint8[block_length];
+                        dis.read_all (block_data, out bytes_read, null);
+                        if (bytes_read < block_length) return null;
+
+                        return parse_flac_picture_block (block_data);
+                    }
+
+                    if (is_last) break;
+                    dis.skip (block_length, null);
+                }
+            } catch (Error e) {
+                /* ignore */
+            }
+            return null;
+        }
+
+        private uint8[]? parse_flac_picture_block (uint8[] data) {
+            if (data.length < 32) return null;
+            uint32 pos = 0;
+
+            // picture type (4 bytes) — skip, we take any
+            pos += 4;
+
+            // MIME type length + string
+            if (pos + 4 > data.length) return null;
+            uint32 mime_len = ((uint32) data[pos] << 24) | ((uint32) data[pos+1] << 16)
+                            | ((uint32) data[pos+2] << 8) | ((uint32) data[pos+3]);
+            pos += 4 + mime_len;
+
+            // description length + string
+            if (pos + 4 > data.length) return null;
+            uint32 desc_len = ((uint32) data[pos] << 24) | ((uint32) data[pos+1] << 16)
+                            | ((uint32) data[pos+2] << 8) | ((uint32) data[pos+3]);
+            pos += 4 + desc_len;
+
+            // width, height, color depth, colors used (4×4 bytes)
+            pos += 16;
+
+            // picture data length
+            if (pos + 4 > data.length) return null;
+            uint32 pic_len = ((uint32) data[pos] << 24) | ((uint32) data[pos+1] << 16)
+                           | ((uint32) data[pos+2] << 8) | ((uint32) data[pos+3]);
+            pos += 4;
+
+            if (pos + pic_len > data.length) return null;
+            return data[pos:pos + pic_len];
+        }
+
+        /**
+         * Decodes raw image bytes, scales to COVER_MAX_SIZE, and saves as JPEG.
+         */
+        private bool save_prescaled_cover (uint8[] image_data, string cover_path) {
+            try {
+                var loader = new Gdk.PixbufLoader ();
+                loader.write (image_data);
+                loader.close ();
+                var pixbuf = loader.get_pixbuf ();
+                if (pixbuf == null) return false;
+
+                pixbuf = scale_pixbuf (pixbuf, COVER_MAX_SIZE);
+                pixbuf.savev (cover_path, "jpeg",
+                    new string[]{"quality"}, new string[]{COVER_JPEG_QUALITY});
+                return FileUtils.test (cover_path, FileTest.EXISTS);
+            } catch (Error e) {
+                return false;
+            }
+        }
+
+        private Gdk.Pixbuf scale_pixbuf (Gdk.Pixbuf pixbuf, int max_size) {
+            int w = pixbuf.get_width ();
+            int h = pixbuf.get_height ();
+            if (w <= max_size && h <= max_size) return pixbuf;
+
+            int new_w, new_h;
+            if (w >= h) {
+                new_w = max_size;
+                new_h = (int) ((double) h / w * max_size);
+                if (new_h < 1) new_h = 1;
+            } else {
+                new_h = max_size;
+                new_w = (int) ((double) w / h * max_size);
+                if (new_w < 1) new_w = 1;
+            }
+            return pixbuf.scale_simple (new_w, new_h, Gdk.InterpType.BILINEAR);
         }
 
         /**
